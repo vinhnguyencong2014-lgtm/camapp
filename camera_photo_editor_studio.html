@@ -1,0 +1,1647 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Camera Pro & Photo Studio</title>
+    <!-- Tải Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Tải Font Inter & Playfair Display (cho khung Polaroid/Chữ nghệ thuật) -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,600;1,600&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+    <!-- Tải Font Awesome -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        serif: ['Playfair Display', 'serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
+                    animation: {
+                        'flash': 'flashAnim 0.45s ease-out forwards',
+                    },
+                    keyframes: {
+                        flashAnim: {
+                            '0%': { opacity: '1' },
+                            '100%': { opacity: '0' },
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* Ẩn thanh cuộn nhưng vẫn cho phép cuộn mượt */
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+        /* Tùy chỉnh thanh trượt (Range Slider) chuẩn studio */
+        input[type="range"] {
+            -webkit-appearance: none;
+            background: transparent;
+        }
+        input[type="range"]::-webkit-slider-runnable-track {
+            height: 4px;
+            border-radius: 999px;
+            background: rgba(255, 255, 255, 0.2);
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            height: 16px;
+            width: 16px;
+            border-radius: 50%;
+            background: #fbbf24;
+            cursor: pointer;
+            margin-top: -6px;
+            box-shadow: 0 0 10px rgba(251, 191, 36, 0.6);
+            transition: transform 0.15s ease;
+        }
+        input[type="range"]::-webkit-slider-thumb:hover {
+            transform: scale(1.2);
+        }
+    </style>
+</head>
+<body class="bg-zinc-950 text-white font-sans antialiased overflow-hidden select-none h-screen w-screen flex flex-col justify-between relative">
+
+    <!-- Hiệu ứng chớp đèn Flash toàn màn hình -->
+    <div id="flashOverlay" class="fixed inset-0 bg-white pointer-events-none opacity-0 z-[60]"></div>
+
+    <!-- Ánh sáng màn hình hỗ trợ Selfie khi bật chế độ Flash Sáng Liên Tục (On) ở camera trước -->
+    <div id="screenTorchRim" class="hidden fixed inset-0 pointer-events-none z-10 border-[18px] sm:border-[28px] border-white/95 shadow-[inset_0_0_80px_rgba(255,255,255,0.95)] transition-opacity duration-300"></div>
+
+    <!-- Thông báo Toast (Thay thế alert) -->
+    <div id="toastContainer" class="fixed top-20 left-1/2 -translate-x-1/2 z-[70] flex flex-col gap-2 pointer-events-none w-11/12 max-w-sm"></div>
+
+    <!-- =====================================================================
+         1. THANH CÔNG CỤ TRÊN CÙNG (CAMERA HEADER CONTROLS)
+    ====================================================================== -->
+    <header class="w-full z-20 bg-gradient-to-b from-black/90 via-black/50 to-transparent pt-3 pb-5 px-3 sm:px-6 flex items-center justify-between gap-2">
+        <!-- Logo & Trạng thái -->
+        <div class="flex items-center gap-2 shrink-0">
+            <div class="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse"></div>
+            <span class="text-sm sm:text-base font-bold tracking-tight text-white">STUDIO<span class="text-amber-400">CAM</span></span>
+        </div>
+
+        <!-- Cụm nút điều khiển nhanh -->
+        <div class="flex items-center gap-1 sm:gap-2 bg-zinc-900/80 backdrop-blur-md px-2.5 py-1.5 rounded-full border border-white/10 overflow-x-auto no-scrollbar">
+            
+            <!-- Nút Đèn Flash (Tắt -> Tự động -> Bật sáng / Torch) -->
+            <button id="btnFlash" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-xs font-medium text-zinc-300 hover:text-white hover:bg-white/10 transition active:scale-95 shrink-0" title="Chế độ Đèn Flash">
+                <i id="flashIcon" class="fa-solid fa-bolt text-sm"></i>
+                <span id="flashLabel">Tắt</span>
+            </button>
+
+            <div class="w-[1px] h-4 bg-white/15 shrink-0"></div>
+
+            <!-- Nút Hẹn giờ (Tắt -> 3s -> 5s -> 10s) -->
+            <button id="btnTimer" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-xs font-medium text-zinc-300 hover:text-white hover:bg-white/10 transition active:scale-95 shrink-0" title="Hẹn giờ chụp">
+                <i class="fa-regular fa-clock text-sm"></i>
+                <span id="timerLabel">Tắt</span>
+            </button>
+
+            <div class="w-[1px] h-4 bg-white/15 shrink-0"></div>
+
+            <!-- Nút Tỷ lệ khung hình (Full -> 4:3 -> 16:9 -> 1:1) -->
+            <button id="btnAspect" class="px-2.5 py-1.5 rounded-full text-xs font-mono font-semibold text-zinc-200 hover:bg-white/10 transition active:scale-95 shrink-0" title="Tỷ lệ khung hình">
+                FULL
+            </button>
+
+            <div class="w-[1px] h-4 bg-white/15 shrink-0"></div>
+
+            <!-- Nút Lưới bố cục (Tắt -> 3x3 -> Tỷ lệ vàng) -->
+            <button id="btnGrid" class="flex items-center gap-1 px-2.5 py-1.5 rounded-full text-xs font-medium text-zinc-300 hover:text-white hover:bg-white/10 transition active:scale-95 shrink-0" title="Lưới bố cục">
+                <i class="fa-solid fa-border-all text-sm"></i>
+                <span id="gridLabel" class="hidden sm:inline">Lưới</span>
+            </button>
+
+            <!-- Nút Lật gương -->
+            <button id="btnMirror" class="p-2 rounded-full text-amber-400 bg-amber-400/15 hover:bg-amber-400/25 transition active:scale-95 shrink-0" title="Lật gương">
+                <i class="fa-solid fa-left-right text-xs"></i>
+            </button>
+        </div>
+
+        <!-- Nút Tải ảnh từ máy tính để chỉnh sửa -->
+        <label class="cursor-pointer flex items-center gap-1.5 bg-white/10 hover:bg-white/20 border border-white/15 px-3 py-1.5 rounded-full text-xs font-medium text-zinc-200 transition active:scale-95 shrink-0" title="Mở ảnh từ thiết bị để chỉnh sửa">
+            <i class="fa-solid fa-folder-open text-amber-400"></i>
+            <span class="hidden md:inline">Mở ảnh</span>
+            <input type="file" id="inputUploadPhoto" accept="image/*" class="hidden">
+        </label>
+    </header>
+
+    <!-- =====================================================================
+         2. KHUNG NGẮM CAMERA CHÍNH (VIEWFINDER)
+    ====================================================================== -->
+    <main class="relative flex-1 w-full h-full flex items-center justify-center overflow-hidden bg-black">
+        
+        <!-- Khung chứa video co giãn theo tỷ lệ khung hình được chọn -->
+        <div id="viewfinderFrame" class="relative w-full h-full flex items-center justify-center overflow-hidden transition-all duration-300 bg-zinc-950">
+            <!-- Video luồng trực tiếp -->
+            <video id="videoElement" autoplay playsinline muted class="w-full h-full object-cover transition-transform duration-150 -scale-x-100"></video>
+
+            <!-- Lưới 3x3 (Quy tắc 1/3) -->
+            <div id="grid3x3" class="hidden absolute inset-0 pointer-events-none z-10 grid grid-cols-3 grid-rows-3">
+                <div class="border-r border-b border-white/30"></div>
+                <div class="border-r border-b border-white/30"></div>
+                <div class="border-b border-white/30"></div>
+                <div class="border-r border-b border-white/30"></div>
+                <div class="border-r border-b border-white/30"></div>
+                <div class="border-b border-white/30"></div>
+                <div class="border-r border-white/30"></div>
+                <div class="border-r border-white/30"></div>
+                <div></div>
+            </div>
+
+            <!-- Lưới Tỷ lệ vàng (Phi Grid 1 : 0.618 : 1) -->
+            <div id="gridGolden" class="hidden absolute inset-0 pointer-events-none z-10 grid grid-cols-[1fr_0.618fr_1fr] grid-rows-[1fr_0.618fr_1fr]">
+                <div class="border-r border-b border-amber-400/40"></div>
+                <div class="border-r border-b border-amber-400/40"></div>
+                <div class="border-b border-amber-400/40"></div>
+                <div class="border-r border-b border-amber-400/40"></div>
+                <div class="border-r border-b border-amber-400/40"></div>
+                <div class="border-b border-amber-400/40"></div>
+                <div class="border-r border-amber-400/40"></div>
+                <div class="border-r border-amber-400/40"></div>
+                <div></div>
+            </div>
+        </div>
+
+        <!-- Thanh điều khiển Zoom kỹ thuật số (1.0x - 4.0x) nổi phía trên khu vực điều khiển -->
+        <div class="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-3 bg-black/65 backdrop-blur-md px-4 py-1.5 rounded-full border border-white/10">
+            <button id="btnZoomOut" class="text-xs text-zinc-400 hover:text-white transition px-1"><i class="fa-solid fa-minus"></i></button>
+            <input type="range" id="zoomSlider" min="1" max="4" step="0.1" value="1" class="w-28 sm:w-36">
+            <button id="btnZoomIn" class="text-xs text-zinc-400 hover:text-white transition px-1"><i class="fa-solid fa-plus"></i></button>
+            <span id="zoomValueBadge" class="text-xs font-mono font-bold text-amber-400 min-w-[34px] text-right">1.0x</span>
+        </div>
+
+        <!-- Số đếm ngược lớn ở giữa màn hình -->
+        <div id="countdownDisplay" class="hidden absolute inset-0 z-30 flex items-center justify-center bg-black/35 backdrop-blur-[2px] pointer-events-none">
+            <span id="countdownNumber" class="text-8xl sm:text-9xl font-bold text-white drop-shadow-[0_4px_24px_rgba(0,0,0,0.9)] animate-bounce">3</span>
+        </div>
+
+        <!-- Màn hình báo lỗi / Yêu cầu quyền truy cập Camera -->
+        <div id="errorOverlay" class="hidden absolute inset-0 z-30 bg-zinc-950/95 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center">
+            <div class="w-16 h-16 rounded-2xl bg-red-500/10 border border-red-500/30 flex items-center justify-center text-red-400 mb-4">
+                <i class="fa-solid fa-video-slash text-2xl"></i>
+            </div>
+            <h2 id="errorTitle" class="text-xl font-bold text-white mb-2">Không thể truy cập Camera</h2>
+            <p id="errorMessage" class="text-sm text-zinc-400 max-w-md mb-6 leading-relaxed">
+                Vui lòng cấp quyền sử dụng camera trong trình duyệt của bạn hoặc tải ảnh lên để sử dụng trình chỉnh sửa.
+            </p>
+            <div class="flex flex-wrap items-center justify-center gap-3">
+                <button id="btnRetryCamera" class="px-5 py-2.5 rounded-full bg-white text-zinc-950 font-semibold text-sm hover:bg-zinc-200 transition active:scale-95 flex items-center gap-2 shadow-lg">
+                    <i class="fa-solid fa-rotate-right"></i>
+                    <span>Thử lại Camera</span>
+                </button>
+                <button id="btnDemoCamera" class="px-5 py-2.5 rounded-full bg-zinc-800 border border-white/15 text-white font-semibold text-sm hover:bg-zinc-700 transition active:scale-95 flex items-center gap-2 shadow-lg">
+                    <i class="fa-solid fa-wand-magic-sparkles text-amber-400"></i>
+                    <span>Dùng Camera Demo</span>
+                </button>
+                <label class="cursor-pointer px-5 py-2.5 rounded-full bg-amber-400 text-zinc-950 font-semibold text-sm hover:bg-amber-300 transition active:scale-95 flex items-center gap-2 shadow-lg">
+                    <i class="fa-solid fa-upload"></i>
+                    <span>Chỉnh sửa ảnh có sẵn</span>
+                    <input type="file" id="inputUploadErrorFallback" accept="image/*" class="hidden">
+                </label>
+            </div>
+        </div>
+    </main>
+
+    <!-- =====================================================================
+         3. THANH ĐIỀU KHIỂN DƯỚI CÙNG (BỘ LỌC & NÚT CHỤP)
+    ====================================================================== -->
+    <footer class="w-full z-20 bg-gradient-to-t from-black via-black/90 to-transparent pt-3 pb-5 sm:pb-7 px-3 flex flex-col gap-4">
+        
+        <!-- Danh sách 14 Bộ lọc màu thời gian thực -->
+        <div class="w-full max-w-3xl mx-auto">
+            <div id="filterList" class="flex items-center justify-start gap-2 overflow-x-auto pb-1 px-2 no-scrollbar">
+                <!-- Các nút bộ lọc được render bằng JS -->
+            </div>
+        </div>
+
+        <!-- Hàng nút bấm chính: Thư viện - Nút Chụp - Đổi Camera -->
+        <div class="w-full max-w-md mx-auto flex items-center justify-between px-4 sm:px-8">
+            
+            <!-- Nút mở Thư viện ảnh đã chụp -->
+            <button id="btnOpenGallery" class="relative w-13 h-13 sm:w-14 sm:h-14 rounded-2xl bg-zinc-800/90 border border-white/15 overflow-hidden flex items-center justify-center hover:border-white/40 transition active:scale-95 group shadow-lg" title="Thư viện ảnh">
+                <img id="latestThumb" src="" alt="Ảnh gần nhất" class="hidden w-full h-full object-cover">
+                <i id="galleryPlaceholderIcon" class="fa-regular fa-images text-xl text-zinc-400 group-hover:text-white transition"></i>
+                <span id="photoCountBadge" class="hidden absolute -top-1 -right-1 min-w-[20px] h-5 px-1 rounded-full bg-amber-400 text-zinc-950 text-[11px] font-bold flex items-center justify-center shadow">0</span>
+            </button>
+
+            <!-- Nút Chụp ảnh (Shutter Button) -->
+            <button id="btnCapture" class="relative w-20 h-20 rounded-full border-4 border-white p-1.5 flex items-center justify-center hover:scale-105 active:scale-90 transition duration-150 shadow-[0_0_30px_rgba(255,255,255,0.25)] group" title="Chụp ảnh (Phím Space)">
+                <div class="w-full h-full rounded-full bg-white group-hover:bg-zinc-100 transition flex items-center justify-center"></div>
+            </button>
+
+            <!-- Nút Chuyển đổi Camera Trước / Sau -->
+            <button id="btnSwitchCamera" class="w-13 h-13 sm:w-14 sm:h-14 rounded-full bg-zinc-800/90 border border-white/15 flex items-center justify-center text-white hover:bg-zinc-700 transition active:scale-95 shadow-lg" title="Đổi camera trước/sau">
+                <i id="switchIcon" class="fa-solid fa-camera-rotate text-xl transition-transform duration-300"></i>
+            </button>
+        </div>
+    </footer>
+
+    <!-- Canvas ẩn dùng để chụp ảnh -->
+    <canvas id="captureCanvas" class="hidden"></canvas>
+
+    <!-- =====================================================================
+         4. NGĂN KÉO THƯ VIỆN ẢNH (GALLERY DRAWER)
+    ====================================================================== -->
+    <div id="galleryModal" class="fixed inset-0 z-40 bg-zinc-950/98 backdrop-blur-xl translate-y-full transition-transform duration-300 ease-out flex flex-col">
+        <!-- Header Thư viện -->
+        <div class="px-4 sm:px-6 py-4 border-b border-white/10 flex items-center justify-between bg-zinc-900/60">
+            <div class="flex items-center gap-3">
+                <button id="btnCloseGallery" class="w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white transition active:scale-95">
+                    <i class="fa-solid fa-arrow-left"></i>
+                </button>
+                <div>
+                    <h2 class="text-lg font-bold text-white">Thư viện ảnh</h2>
+                    <p id="gallerySubtitle" class="text-xs text-zinc-400">0 ảnh trong phiên làm việc</p>
+                </div>
+            </div>
+            <div class="flex items-center gap-2">
+                <label class="cursor-pointer px-3.5 py-2 rounded-xl bg-amber-400/15 text-amber-400 hover:bg-amber-400/25 text-xs font-semibold transition active:scale-95 flex items-center gap-1.5">
+                    <i class="fa-solid fa-plus"></i>
+                    <span>Tải ảnh lên</span>
+                    <input type="file" id="inputUploadGallery" accept="image/*" class="hidden">
+                </label>
+                <button id="btnClearAll" class="hidden px-3.5 py-2 rounded-xl bg-red-500/15 text-red-400 hover:bg-red-500/25 text-xs font-semibold transition active:scale-95 flex items-center gap-1.5">
+                    <i class="fa-regular fa-trash-can"></i>
+                    <span class="hidden sm:inline">Xóa tất cả</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- Lưới ảnh -->
+        <div class="flex-1 overflow-y-auto p-4 sm:p-6">
+            <div id="emptyGalleryState" class="h-full flex flex-col items-center justify-center text-center py-12">
+                <div class="w-20 h-20 rounded-3xl bg-zinc-900 border border-white/10 flex items-center justify-center text-zinc-600 mb-4">
+                    <i class="fa-regular fa-image text-3xl"></i>
+                </div>
+                <h3 class="text-base font-semibold text-zinc-300 mb-1">Chưa có ảnh nào</h3>
+                <p class="text-xs text-zinc-500 max-w-xs">Chụp ảnh mới từ camera hoặc tải ảnh có sẵn từ máy tính lên để bắt đầu chỉnh sửa.</p>
+            </div>
+
+            <div id="galleryGrid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4">
+                <!-- Thẻ ảnh render bằng JS -->
+            </div>
+        </div>
+    </div>
+
+    <!-- =====================================================================
+         5. TRÌNH CHỈNH SỬA ẢNH CHUYÊN SÂU (PHOTO EDITOR STUDIO)
+    ====================================================================== -->
+    <div id="editorModal" class="hidden fixed inset-0 z-50 bg-zinc-950 flex flex-col">
+        
+        <!-- Top Bar của Editor -->
+        <div class="px-3 sm:px-6 py-3 border-b border-white/10 bg-zinc-900/90 flex items-center justify-between gap-2 shrink-0">
+            <button id="btnCloseEditor" class="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-semibold text-zinc-200 flex items-center gap-1.5 transition active:scale-95">
+                <i class="fa-solid fa-xmark"></i>
+                <span>Đóng</span>
+            </button>
+
+            <div class="flex items-center gap-2">
+                <!-- Nút Hoàn tác / Đặt lại gốc -->
+                <button id="btnResetEditor" class="px-3 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs font-medium text-zinc-300 flex items-center gap-1.5 transition active:scale-95" title="Đặt lại mọi thông số về mặc định">
+                    <i class="fa-solid fa-rotate-left"></i>
+                    <span class="hidden sm:inline">Đặt lại</span>
+                </button>
+
+                <!-- Nút Giữ để so sánh ảnh gốc (Before / After) -->
+                <button id="btnCompareOriginal" class="px-3 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-white/10 text-xs font-medium text-amber-400 flex items-center gap-1.5 transition select-none" title="Nhấn và giữ để xem ảnh gốc">
+                    <i class="fa-solid fa-eye"></i>
+                    <span class="hidden sm:inline">Giữ xem gốc</span>
+                </button>
+            </div>
+
+            <div class="flex items-center gap-2">
+                <!-- Lưu bản mới vào thư viện -->
+                <button id="btnSaveEditedCopy" class="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-bold flex items-center gap-1.5 transition active:scale-95 shadow-lg">
+                    <i class="fa-solid fa-check"></i>
+                    <span>Lưu bản mới</span>
+                </button>
+
+                <!-- Dropdown / Nút Tải xuống JPG/PNG -->
+                <div class="relative group">
+                    <button id="btnDownloadEditedJpg" class="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-xs font-bold flex items-center gap-1.5 transition active:scale-95 shadow-lg">
+                        <i class="fa-solid fa-download"></i>
+                        <span>Tải JPG</span>
+                    </button>
+                </div>
+                <button id="btnDownloadEditedPng" class="hidden sm:flex px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-semibold items-center gap-1 transition active:scale-95" title="Tải định dạng PNG không nén">
+                    <span>PNG</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- Khu vực chính của Editor: Canvas xem trước bên trái/trên + Bảng công cụ bên phải/dưới -->
+        <div class="flex-1 flex flex-col lg:flex-row overflow-hidden">
+            
+            <!-- Vùng hiển thị Canvas chỉnh sửa -->
+            <div class="flex-1 bg-black/90 flex items-center justify-center p-4 sm:p-6 overflow-hidden relative">
+                <canvas id="editorCanvas" class="max-w-full max-h-full object-contain rounded-lg shadow-[0_0_50px_rgba(0,0,0,0.9)] border border-white/10"></canvas>
+                <span id="compareBadge" class="hidden absolute top-6 left-1/2 -translate-x-1/2 bg-black/80 text-amber-400 border border-amber-400/40 px-3 py-1 rounded-full text-xs font-bold tracking-wider uppercase">Ảnh Gốc</span>
+            </div>
+
+            <!-- Bảng điều khiển công cụ chỉnh sửa (Sidebar / Bottom Sheet) -->
+            <div class="w-full lg:w-96 bg-zinc-900 border-t lg:border-t-0 lg:border-l border-white/10 flex flex-col h-[46vh] lg:h-full shrink-0">
+                
+                <!-- Các Tab công cụ -->
+                <div class="grid grid-cols-4 border-b border-white/10 bg-zinc-950/60 shrink-0">
+                    <button data-tab="adjust" class="editor-tab active py-3 text-xs font-semibold text-amber-400 border-b-2 border-amber-400 flex flex-col items-center gap-1 transition">
+                        <i class="fa-solid fa-sliders text-sm"></i>
+                        <span>Điều chỉnh</span>
+                    </button>
+                    <button data-tab="filters" class="editor-tab py-3 text-xs font-medium text-zinc-400 hover:text-white flex flex-col items-center gap-1 transition">
+                        <i class="fa-solid fa-wand-magic-sparkles text-sm"></i>
+                        <span>Bộ lọc</span>
+                    </button>
+                    <button data-tab="transform" class="editor-tab py-3 text-xs font-medium text-zinc-400 hover:text-white flex flex-col items-center gap-1 transition">
+                        <i class="fa-solid fa-crop-simple text-sm"></i>
+                        <span>Xoay & Cắt</span>
+                    </button>
+                    <button data-tab="frame" class="editor-tab py-3 text-xs font-medium text-zinc-400 hover:text-white flex flex-col items-center gap-1 transition">
+                        <i class="fa-solid fa-font text-sm"></i>
+                        <span>Khung & Chữ</span>
+                    </button>
+                </div>
+
+                <!-- Nội dung chi tiết của từng Tab -->
+                <div class="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
+                    
+                    <!-- TAB 1: ĐIỀU CHỈNH THÔNG SỐ ÁNH SÁNG & MÀU SẮC -->
+                    <div id="tab-adjust" class="editor-tab-content space-y-4">
+                        <!-- Độ sáng (Brightness) -->
+                        <div class="space-y-1.5">
+                            <div class="flex justify-between text-xs">
+                                <span class="text-zinc-300 font-medium"><i class="fa-regular fa-sun mr-1.5 text-amber-400"></i>Độ sáng</span>
+                                <span id="val-brightness" class="font-mono text-amber-400">100%</span>
+                            </div>
+                            <input type="range" id="slider-brightness" min="30" max="180" value="100" class="w-full">
+                        </div>
+
+                        <!-- Độ tương phản (Contrast) -->
+                        <div class="space-y-1.5">
+                            <div class="flex justify-between text-xs">
+                                <span class="text-zinc-300 font-medium"><i class="fa-solid fa-circle-half-stroke mr-1.5 text-amber-400"></i>Độ tương phản</span>
+                                <span id="val-contrast" class="font-mono text-amber-400">100%</span>
+                            </div>
+                            <input type="range" id="slider-contrast" min="30" max="200" value="100" class="w-full">
+                        </div>
+
+                        <!-- Độ bão hòa (Saturation) -->
+                        <div class="space-y-1.5">
+                            <div class="flex justify-between text-xs">
+                                <span class="text-zinc-300 font-medium"><i class="fa-solid fa-droplet mr-1.5 text-amber-400"></i>Độ bão hòa màu</span>
+                                <span id="val-saturation" class="font-mono text-amber-400">100%</span>
+                            </div>
+                            <input type="range" id="slider-saturation" min="0" max="220" value="100" class="w-full">
+                        </div>
+
+                        <!-- Nhiệt độ màu (Warmth) -->
+                        <div class="space-y-1.5">
+                            <div class="flex justify-between text-xs">
+                                <span class="text-zinc-300 font-medium"><i class="fa-solid fa-temperature-half mr-1.5 text-amber-400"></i>Nhiệt độ màu (Ấm/Lạnh)</span>
+                                <span id="val-warmth" class="font-mono text-amber-400">0</span>
+                            </div>
+                            <input type="range" id="slider-warmth" min="-50" max="50" value="0" class="w-full">
+                        </div>
+
+                        <!-- Phơi sáng / Sắc nét (Exposure/Sharpness Boost) -->
+                        <div class="space-y-1.5">
+                            <div class="flex justify-between text-xs">
+                                <span class="text-zinc-300 font-medium"><i class="fa-solid fa-bolt mr-1.5 text-amber-400"></i>Độ nét & Phơi sáng</span>
+                                <span id="val-sharpen" class="font-mono text-amber-400">0%</span>
+                            </div>
+                            <input type="range" id="slider-sharpen" min="0" max="100" value="0" class="w-full">
+                        </div>
+
+                        <!-- Hiệu ứng tối góc (Vignette) -->
+                        <div class="space-y-1.5">
+                            <div class="flex justify-between text-xs">
+                                <span class="text-zinc-300 font-medium"><i class="fa-regular fa-circle mr-1.5 text-amber-400"></i>Tối góc (Vignette)</span>
+                                <span id="val-vignette" class="font-mono text-amber-400">0%</span>
+                            </div>
+                            <input type="range" id="slider-vignette" min="0" max="100" value="0" class="w-full">
+                        </div>
+
+                        <!-- Độ mờ (Blur) -->
+                        <div class="space-y-1.5">
+                            <div class="flex justify-between text-xs">
+                                <span class="text-zinc-300 font-medium"><i class="fa-solid fa-water mr-1.5 text-amber-400"></i>Làm mờ (Blur)</span>
+                                <span id="val-blur" class="font-mono text-amber-400">0px</span>
+                            </div>
+                            <input type="range" id="slider-blur" min="0" max="15" step="0.5" value="0" class="w-full">
+                        </div>
+                    </div>
+
+                    <!-- TAB 2: KHO 14 BỘ LỌC MÀU -->
+                    <div id="tab-filters" class="editor-tab-content hidden">
+                        <p class="text-xs text-zinc-400 mb-3">Chọn bộ lọc màu nghệ thuật áp dụng lên ảnh:</p>
+                        <div id="editorFilterGrid" class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                            <!-- Danh sách bộ lọc trong Editor render bằng JS -->
+                        </div>
+                    </div>
+
+                    <!-- TAB 3: XOAY, LẬT & CẮT KHUNG HÌNH -->
+                    <div id="tab-transform" class="editor-tab-content hidden space-y-5">
+                        <div>
+                            <p class="text-xs font-semibold text-zinc-300 mb-2.5">Xoay & Lật hình ảnh</p>
+                            <div class="grid grid-cols-4 gap-2">
+                                <button id="btnRotateLeft" class="py-2.5 px-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-white/10 text-xs flex flex-col items-center gap-1 transition active:scale-95">
+                                    <i class="fa-solid fa-rotate-left text-amber-400"></i>
+                                    <span>Xoay trái</span>
+                                </button>
+                                <button id="btnRotateRight" class="py-2.5 px-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-white/10 text-xs flex flex-col items-center gap-1 transition active:scale-95">
+                                    <i class="fa-solid fa-rotate-right text-amber-400"></i>
+                                    <span>Xoay phải</span>
+                                </button>
+                                <button id="btnFlipH" class="py-2.5 px-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-white/10 text-xs flex flex-col items-center gap-1 transition active:scale-95">
+                                    <i class="fa-solid fa-left-right text-amber-400"></i>
+                                    <span>Lật ngang</span>
+                                </button>
+                                <button id="btnFlipV" class="py-2.5 px-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-white/10 text-xs flex flex-col items-center gap-1 transition active:scale-95">
+                                    <i class="fa-solid fa-up-down text-amber-400"></i>
+                                    <span>Lật dọc</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div>
+                            <p class="text-xs font-semibold text-zinc-300 mb-2.5">Tỷ lệ cắt khung hình (Crop)</p>
+                            <div class="grid grid-cols-4 gap-2">
+                                <button data-crop="original" class="crop-btn active py-2.5 rounded-xl bg-amber-400 text-zinc-950 font-bold text-xs transition">Gốc</button>
+                                <button data-crop="1:1" class="crop-btn py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 font-medium text-xs transition">1:1</button>
+                                <button data-crop="4:3" class="crop-btn py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 font-medium text-xs transition">4:3</button>
+                                <button data-crop="16:9" class="crop-btn py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 font-medium text-xs transition">16:9</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- TAB 4: KHUNG VIỀN & CHÈN CHỮ (WATERMARK / CAPTION) -->
+                    <div id="tab-frame" class="editor-tab-content hidden space-y-5">
+                        <div>
+                            <p class="text-xs font-semibold text-zinc-300 mb-2.5">Kiểu khung viền ảnh</p>
+                            <div class="grid grid-cols-2 gap-2">
+                                <button data-frame="none" class="frame-btn active py-2.5 px-3 rounded-xl bg-amber-400 text-zinc-950 font-bold text-xs transition">Không viền</button>
+                                <button data-frame="white" class="frame-btn py-2.5 px-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 font-medium text-xs transition">Viền Trắng Studio</button>
+                                <button data-frame="black" class="frame-btn py-2.5 px-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 font-medium text-xs transition">Viền Đen Điện Ảnh</button>
+                                <button data-frame="polaroid" class="frame-btn py-2.5 px-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 font-medium text-xs transition">Khung Polaroid Cổ Điển</button>
+                            </div>
+                        </div>
+
+                        <div class="space-y-2.5">
+                            <label class="block text-xs font-semibold text-zinc-300">Chèn chữ / Watermark lên ảnh</label>
+                            <input type="text" id="inputWatermarkText" placeholder="Nhập chú thích hoặc tên của bạn..." maxlength="45" class="w-full px-3.5 py-2.5 rounded-xl bg-zinc-950 border border-white/15 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400">
+                            
+                            <div class="flex items-center justify-between gap-2 pt-1">
+                                <span class="text-xs text-zinc-400">Màu chữ:</span>
+                                <div class="flex items-center gap-2">
+                                    <button data-textcolor="#ffffff" class="text-color-btn w-6 h-6 rounded-full bg-white border-2 border-amber-400"></button>
+                                    <button data-textcolor="#18181b" class="text-color-btn w-6 h-6 rounded-full bg-zinc-900 border border-white/30"></button>
+                                    <button data-textcolor="#fbbf24" class="text-color-btn w-6 h-6 rounded-full bg-amber-400 border border-white/30"></button>
+                                    <button data-textcolor="#f43f5e" class="text-color-btn w-6 h-6 rounded-full bg-rose-500 border border-white/30"></button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- =====================================================================
+         6. JAVASCRIPT LOGIC TOÀN DIỆN
+    ====================================================================== -->
+    <script>
+        // ==========================================
+        // A. KHO 14 BỘ LỌC MÀU CHUYÊN NGHIỆP
+        // ==========================================
+        const FILTERS = [
+            { id: 'normal', name: 'Bình thường', css: 'none' },
+            { id: 'vivid', name: 'Rực rỡ (Vivid)', css: 'saturate(155%) contrast(112%) brightness(103%)' },
+            { id: 'kodak', name: 'Phim Kodak', css: 'sepia(25%) saturate(135%) contrast(115%) brightness(104%) hue-rotate(-6deg)' },
+            { id: 'saigon90', name: 'Sài Gòn 1990', css: 'sepia(45%) contrast(110%) brightness(98%) saturate(120%) hue-rotate(-12deg)' },
+            { id: 'bw', name: 'Đen trắng (B&W)', css: 'grayscale(100%) contrast(110%)' },
+            { id: 'noir', name: 'Noir Tương phản', css: 'grayscale(100%) contrast(165%) brightness(92%)' },
+            { id: 'sepia', name: 'Cổ điển (Sepia)', css: 'sepia(85%) contrast(105%)' },
+            { id: 'autumn', name: 'Mùa thu ấm', css: 'sepia(35%) saturate(150%) brightness(104%) hue-rotate(-15deg)' },
+            { id: 'cold', name: 'Lạnh giá', css: 'saturate(90%) contrast(108%) brightness(103%) hue-rotate(18deg)' },
+            { id: 'cyberpunk', name: 'Cyberpunk', css: 'saturate(185%) contrast(130%) hue-rotate(25deg) brightness(102%)' },
+            { id: 'sunset', name: 'Hoàng hôn', css: 'sepia(40%) saturate(170%) contrast(112%) hue-rotate(-22deg)' },
+            { id: 'fade', name: 'Mờ ảo (Fade)', css: 'contrast(82%) brightness(108%) saturate(80%) sepia(12%)' },
+            { id: 'emerald', name: 'Ngọc lục bảo', css: 'saturate(125%) contrast(115%) hue-rotate(45deg) brightness(98%)' },
+            { id: 'invert', name: 'Âm bản (Invert)', css: 'invert(100%)' }
+        ];
+
+        // Cấu hình chế độ Flash (0: Tắt, 1: Tự động, 2: Bật sáng liên tục / Torch)
+        const FLASH_MODES = [
+            { id: 'off', label: 'Tắt', icon: 'fa-bolt', colorClass: 'text-zinc-300' },
+            { id: 'auto', label: 'Tự động', icon: 'fa-bolt', colorClass: 'text-amber-400 bg-amber-400/15' },
+            { id: 'on', label: 'Bật sáng', icon: 'fa-sun', colorClass: 'text-zinc-950 bg-amber-400 font-bold' }
+        ];
+
+        const TIMER_OPTIONS = [0, 3, 5, 10];
+        const ASPECT_OPTIONS = [
+            { id: 'full', label: 'FULL', ratio: null },
+            { id: '4:3', label: '4:3', ratio: 4 / 3 },
+            { id: '16:9', label: '16:9', ratio: 16 / 9 },
+            { id: '1:1', label: '1:1', ratio: 1 }
+        ];
+        const GRID_MODES = ['off', '3x3', 'golden'];
+
+        // ==========================================
+        // B. TRẠNG THÁI ỨNG DỤNG (STATE)
+        // ==========================================
+        const state = {
+            stream: null,
+            videoTrack: null,
+            facingMode: 'user',
+            currentFilter: FILTERS[0],
+            flashIndex: 0,
+            hasHardwareTorch: false,
+            timerIndex: 0,
+            aspectIndex: 0,
+            gridIndex: 0,
+            zoomLevel: 1.0,
+            isMirrored: true,
+            isCountingDown: false,
+            photos: [],
+            // Trạng thái của Photo Editor Studio
+            editor: {
+                sourceImage: null, // Đối tượng HTMLImageElement gốc
+                sourcePhotoId: null,
+                brightness: 100,
+                contrast: 100,
+                saturation: 100,
+                warmth: 0,
+                sharpen: 0,
+                vignette: 0,
+                blur: 0,
+                filterCss: 'none',
+                filterId: 'normal',
+                rotation: 0, // 0, 90, 180, 270
+                flipH: false,
+                flipV: false,
+                cropRatio: 'original', // 'original', '1:1', '4:3', '16:9'
+                frameType: 'none', // 'none', 'white', 'black', 'polaroid'
+                watermarkText: '',
+                textColor: '#ffffff',
+                isComparing: false
+            }
+        };
+
+        // ==========================================
+        // C. THAM CHIẾU DOM
+        // ==========================================
+        const videoElement = document.getElementById('videoElement');
+        const viewfinderFrame = document.getElementById('viewfinderFrame');
+        const captureCanvas = document.getElementById('captureCanvas');
+        const flashOverlay = document.getElementById('flashOverlay');
+        const screenTorchRim = document.getElementById('screenTorchRim');
+        const grid3x3 = document.getElementById('grid3x3');
+        const gridGolden = document.getElementById('gridGolden');
+        const countdownDisplay = document.getElementById('countdownDisplay');
+        const countdownNumber = document.getElementById('countdownNumber');
+        const errorOverlay = document.getElementById('errorOverlay');
+        const filterList = document.getElementById('filterList');
+
+        // Nút điều khiển Camera
+        const btnFlash = document.getElementById('btnFlash');
+        const flashIcon = document.getElementById('flashIcon');
+        const flashLabel = document.getElementById('flashLabel');
+        const btnTimer = document.getElementById('btnTimer');
+        const timerLabel = document.getElementById('timerLabel');
+        const btnAspect = document.getElementById('btnAspect');
+        const btnGrid = document.getElementById('btnGrid');
+        const gridLabel = document.getElementById('gridLabel');
+        const btnMirror = document.getElementById('btnMirror');
+        const zoomSlider = document.getElementById('zoomSlider');
+        const zoomValueBadge = document.getElementById('zoomValueBadge');
+        const btnCapture = document.getElementById('btnCapture');
+        const btnSwitchCamera = document.getElementById('btnSwitchCamera');
+        const switchIcon = document.getElementById('switchIcon');
+
+        // Thư viện & Editor
+        const galleryModal = document.getElementById('galleryModal');
+        const galleryGrid = document.getElementById('galleryGrid');
+        const editorModal = document.getElementById('editorModal');
+        const editorCanvas = document.getElementById('editorCanvas');
+
+        // ==========================================
+        // D. ÂM THANH & THÔNG BÁO TOAST
+        // ==========================================
+        function playShutterSound() {
+            try {
+                const AudioContext = window.AudioContext || window.webkitAudioContext;
+                if (!AudioContext) return;
+                const ctx = new AudioContext();
+                const now = ctx.currentTime;
+
+                const bufferSize = ctx.sampleRate * 0.08;
+                const noiseBuffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+                const output = noiseBuffer.getChannelData(0);
+                for (let i = 0; i < bufferSize; i++) output[i] = Math.random() * 2 - 1;
+
+                const whiteNoise = ctx.createBufferSource();
+                whiteNoise.buffer = noiseBuffer;
+
+                const filter = ctx.createBiquadFilter();
+                filter.type = 'bandpass';
+                filter.frequency.setValueAtTime(1900, now);
+                filter.Q.setValueAtTime(1.6, now);
+
+                const gainNode = ctx.createGain();
+                gainNode.gain.setValueAtTime(0.65, now);
+                gainNode.gain.exponentialRampToValueAtTime(0.01, now + 0.075);
+
+                whiteNoise.connect(filter);
+                filter.connect(gainNode);
+                gainNode.connect(ctx.destination);
+
+                whiteNoise.start(now);
+                whiteNoise.stop(now + 0.08);
+            } catch (e) {}
+        }
+
+        function playBeepSound() {
+            try {
+                const AudioContext = window.AudioContext || window.webkitAudioContext;
+                if (!AudioContext) return;
+                const ctx = new AudioContext();
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(620, ctx.currentTime);
+                gain.gain.setValueAtTime(0.15, ctx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.12);
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+                osc.start();
+                osc.stop(ctx.currentTime + 0.12);
+            } catch (e) {}
+        }
+
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toastContainer');
+            const toast = document.createElement('div');
+            const colors = {
+                info: 'bg-zinc-900/95 border-white/15 text-white',
+                success: 'bg-emerald-950/95 border-emerald-500/40 text-emerald-200',
+                error: 'bg-red-950/95 border-red-500/40 text-red-200'
+            };
+            const icons = {
+                info: 'fa-circle-info text-amber-400',
+                success: 'fa-circle-check text-emerald-400',
+                error: 'fa-triangle-exclamation text-red-400'
+            };
+
+            toast.className = `${colors[type]} backdrop-blur-md border px-4 py-2.5 rounded-2xl shadow-2xl flex items-center gap-2.5 text-xs font-medium transition-all duration-300 opacity-0 -translate-y-2`;
+            toast.innerHTML = `<i class="fa-solid ${icons[type]} text-sm"></i><span>${message}</span>`;
+            container.appendChild(toast);
+
+            requestAnimationFrame(() => toast.classList.remove('opacity-0', '-translate-y-2'));
+            setTimeout(() => {
+                toast.classList.add('opacity-0', '-translate-y-2');
+                setTimeout(() => toast.remove(), 300);
+            }, 2600);
+        }
+
+        // ==========================================
+        // E. KHỞI TẠO WEBCAM & ĐIỀU KHIỂN ĐÈN FLASH
+        // ==========================================
+        let demoAnimationId = null;
+
+        function stopCurrentMedia() {
+            if (demoAnimationId) {
+                cancelAnimationFrame(demoAnimationId);
+                demoAnimationId = null;
+            }
+            if (state.stream) {
+                state.stream.getTracks().forEach(track => {
+                    try { track.stop(); } catch (e) {}
+                });
+                state.stream = null;
+                state.videoTrack = null;
+            }
+            videoElement.srcObject = null;
+        }
+
+        async function initCamera() {
+            errorOverlay.classList.add('hidden');
+            await applyTorchState(false);
+            stopCurrentMedia();
+
+            // Đợi 150ms để phần cứng giải phóng hoàn toàn luồng video cũ (tránh lỗi Could not start video source)
+            await new Promise(resolve => setTimeout(resolve, 150));
+
+            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                showCameraError('Trình duyệt không hỗ trợ Camera', 'Trình duyệt của bạn không hỗ trợ API Camera hoặc trang chưa chạy trên HTTPS.');
+                return;
+            }
+
+            // Danh sách cấu hình dự phòng từ cao xuống cơ bản nhất
+            const fallbackConstraints = [
+                { audio: false, video: { facingMode: { ideal: state.facingMode }, width: { ideal: 1920 }, height: { ideal: 1080 } } },
+                { audio: false, video: { facingMode: { ideal: state.facingMode }, width: { ideal: 1280 }, height: { ideal: 720 } } },
+                { audio: false, video: { facingMode: state.facingMode } },
+                { audio: false, video: true }
+            ];
+
+            let acquiredStream = null;
+            let lastError = null;
+
+            for (const constraints of fallbackConstraints) {
+                try {
+                    acquiredStream = await navigator.mediaDevices.getUserMedia(constraints);
+                    if (acquiredStream) break;
+                } catch (err) {
+                    lastError = err;
+                    // Nếu người dùng chủ động từ chối quyền thì dừng thử ngay
+                    if (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError') {
+                        break;
+                    }
+                }
+            }
+
+            if (acquiredStream) {
+                try {
+                    state.stream = acquiredStream;
+                    videoElement.srcObject = state.stream;
+                    await videoElement.play().catch(() => {});
+                    state.videoTrack = state.stream.getVideoTracks()[0];
+
+                    // Kiểm tra phần cứng có hỗ trợ đèn pin (Torch API) không
+                    state.hasHardwareTorch = false;
+                    if (state.videoTrack && typeof state.videoTrack.getCapabilities === 'function') {
+                        const caps = state.videoTrack.getCapabilities();
+                        if (caps && caps.torch) {
+                            state.hasHardwareTorch = true;
+                        }
+                    }
+
+                    // Tự động lật gương cho camera trước
+                    setMirror(state.facingMode === 'user');
+                    syncFlashModeUI();
+                    return;
+                } catch (playErr) {
+                    lastError = playErr;
+                }
+            }
+
+            // Xử lý thông báo lỗi chi tiết theo từng nguyên nhân
+            console.warn('Camera fallback exhausted:', lastError);
+            const errName = lastError ? lastError.name : '';
+            if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError') {
+                showCameraError(
+                    'Quyền truy cập Camera bị từ chối',
+                    'Vui lòng nhấn vào biểu tượng ổ khóa trên thanh địa chỉ trình duyệt và cho phép quyền Camera, sau đó nhấn "Thử lại Camera".'
+                );
+            } else if (errName === 'NotFoundError' || errName === 'DevicesNotFoundError') {
+                showCameraError(
+                    'Không tìm thấy thiết bị Camera',
+                    'Thiết bị của bạn chưa kết nối webcam. Bạn có thể dùng "Camera Demo" hoặc tải ảnh có sẵn lên để chỉnh sửa.'
+                );
+            } else {
+                showCameraError(
+                    'Không thể khởi động nguồn Video',
+                    'Camera đang được sử dụng bởi ứng dụng khác (Zoom, Meet, OBS...) hoặc trình điều khiển đang bận. Hãy đóng ứng dụng kia rồi thử lại, hoặc dùng "Camera Demo".'
+                );
+            }
+        }
+
+        function showCameraError(title, message) {
+            document.getElementById('errorTitle').textContent = title;
+            document.getElementById('errorMessage').textContent = message;
+            errorOverlay.classList.remove('hidden');
+        }
+
+        // Chế độ Camera Giả Lập (Demo Stream bằng Canvas) khi không có webcam vật lý
+        function startDemoCameraStream() {
+            errorOverlay.classList.add('hidden');
+            stopCurrentMedia();
+
+            const demoCanvas = document.createElement('canvas');
+            demoCanvas.width = 1280;
+            demoCanvas.height = 720;
+            const dCtx = demoCanvas.getContext('2d');
+
+            let t = 0;
+            function renderDemoFrame() {
+                t += 0.025;
+                // Nền gradient chuyển động nghệ thuật
+                const grad = dCtx.createLinearGradient(0, 0, demoCanvas.width, demoCanvas.height);
+                grad.addColorStop(0, `hsl(${(t * 25) % 360}, 65%, 28%)`);
+                grad.addColorStop(0.5, `hsl(${(t * 25 + 60) % 360}, 70%, 35%)`);
+                grad.addColorStop(1, `hsl(${(t * 25 + 140) % 360}, 60%, 22%)`);
+                dCtx.fillStyle = grad;
+                dCtx.fillRect(0, 0, demoCanvas.width, demoCanvas.height);
+
+                // Các vòng sáng bokeh chuyển động
+                for (let i = 0; i < 8; i++) {
+                    const bx = demoCanvas.width * 0.5 + Math.cos(t * 0.8 + i * 1.1) * (280 + i * 25);
+                    const by = demoCanvas.height * 0.5 + Math.sin(t * 0.6 + i * 1.5) * (160 + i * 15);
+                    const r = 60 + (i % 3) * 35;
+                    const bGrad = dCtx.createRadialGradient(bx, by, 5, bx, by, r);
+                    bGrad.addColorStop(0, 'rgba(255, 235, 180, 0.45)');
+                    bGrad.addColorStop(1, 'rgba(255, 235, 180, 0)');
+                    dCtx.fillStyle = bGrad;
+                    dCtx.beginPath();
+                    dCtx.arc(bx, by, r, 0, Math.PI * 2);
+                    dCtx.fill();
+                }
+
+                // Khung ngắm & Nhãn Studio Demo
+                dCtx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+                dCtx.font = 'bold 34px Inter, sans-serif';
+                dCtx.textAlign = 'center';
+                dCtx.fillText('STUDIOCAM • CHẾ ĐỘ DEMO TRỰC TIẾP', demoCanvas.width / 2, demoCanvas.height / 2 - 12);
+                dCtx.fillStyle = 'rgba(255, 255, 255, 0.65)';
+                dCtx.font = '20px Inter, sans-serif';
+                dCtx.fillText('Thử nghiệm bộ lọc màu, zoom và chụp ảnh trực tiếp ngay bây giờ', demoCanvas.width / 2, demoCanvas.height / 2 + 28);
+
+                demoAnimationId = requestAnimationFrame(renderDemoFrame);
+            }
+            renderDemoFrame();
+
+            state.stream = demoCanvas.captureStream(30);
+            videoElement.srcObject = state.stream;
+            videoElement.play().catch(() => {});
+            state.hasHardwareTorch = false;
+            setMirror(false);
+            syncFlashModeUI();
+            showToast('Đã bật chế độ Camera Demo', 'success');
+        }
+
+        async function applyTorchState(turnOn) {
+            // 1. Nếu có đèn pin phần cứng (Camera sau trên điện thoại)
+            if (state.hasHardwareTorch && state.videoTrack) {
+                try {
+                    await state.videoTrack.applyConstraints({
+                        advanced: [{ torch: turnOn }]
+                    });
+                    screenTorchRim.classList.add('hidden');
+                    return true;
+                } catch (e) {
+                    console.warn('Torch API failed, fallback to screen light:', e);
+                }
+            }
+            // 2. Nếu là camera trước hoặc laptop không có đèn LED -> Dùng viền sáng màn hình
+            if (turnOn) {
+                screenTorchRim.classList.remove('hidden');
+            } else {
+                screenTorchRim.classList.add('hidden');
+            }
+            return false;
+        }
+
+        function syncFlashModeUI() {
+            const mode = FLASH_MODES[state.flashIndex];
+            flashLabel.textContent = mode.label;
+            flashIcon.className = `fa-solid ${mode.icon} text-sm`;
+            btnFlash.className = `flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-xs font-medium transition active:scale-95 shrink-0 ${mode.colorClass}`;
+
+            if (mode.id === 'on') {
+                applyTorchState(true);
+            } else {
+                applyTorchState(false);
+            }
+        }
+
+        btnFlash.addEventListener('click', () => {
+            state.flashIndex = (state.flashIndex + 1) % FLASH_MODES.length;
+            syncFlashModeUI();
+            const mode = FLASH_MODES[state.flashIndex];
+            if (mode.id === 'on') {
+                showToast(state.hasHardwareTorch ? 'Đã bật đèn pin Camera' : 'Đã bật đèn trợ sáng màn hình', 'info');
+            } else if (mode.id === 'auto') {
+                showToast('Flash tự động chớp sáng khi chụp', 'info');
+            }
+        });
+
+        // ==========================================
+        // F. BỘ LỌC, ZOOM, TỶ LỆ KHUNG HÌNH & LƯỚI
+        // ==========================================
+        function renderFilterButtons() {
+            filterList.innerHTML = '';
+            FILTERS.forEach(filter => {
+                const btn = document.createElement('button');
+                const isSelected = state.currentFilter.id === filter.id;
+                btn.className = `px-3.5 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-all duration-200 active:scale-95 shrink-0 ${
+                    isSelected
+                    ? 'bg-amber-400 text-zinc-950 font-bold shadow-[0_0_15px_rgba(251,191,36,0.45)]'
+                    : 'bg-zinc-900/85 text-zinc-300 border border-white/10 hover:bg-zinc-800 hover:text-white'
+                }`;
+                btn.textContent = filter.name;
+                btn.addEventListener('click', () => {
+                    state.currentFilter = filter;
+                    videoElement.style.filter = filter.css;
+                    renderFilterButtons();
+                });
+                filterList.appendChild(btn);
+            });
+        }
+
+        function updateVideoTransform() {
+            const scaleX = (state.isMirrored ? -1 : 1) * state.zoomLevel;
+            const scaleY = state.zoomLevel;
+            videoElement.style.transform = `scale(${scaleX}, ${scaleY})`;
+            zoomValueBadge.textContent = `${state.zoomLevel.toFixed(1)}x`;
+        }
+
+        function setMirror(mirrorState) {
+            state.isMirrored = mirrorState;
+            if (state.isMirrored) {
+                btnMirror.classList.remove('text-zinc-300', 'hover:bg-white/10');
+                btnMirror.classList.add('text-amber-400', 'bg-amber-400/15');
+            } else {
+                btnMirror.classList.add('text-zinc-300', 'hover:bg-white/10');
+                btnMirror.classList.remove('text-amber-400', 'bg-amber-400/15');
+            }
+            updateVideoTransform();
+        }
+
+        zoomSlider.addEventListener('input', (e) => {
+            state.zoomLevel = parseFloat(e.target.value);
+            updateVideoTransform();
+        });
+
+        document.getElementById('btnZoomIn').addEventListener('click', () => {
+            state.zoomLevel = Math.min(4, +(state.zoomLevel + 0.2).toFixed(1));
+            zoomSlider.value = state.zoomLevel;
+            updateVideoTransform();
+        });
+
+        document.getElementById('btnZoomOut').addEventListener('click', () => {
+            state.zoomLevel = Math.max(1, +(state.zoomLevel - 0.2).toFixed(1));
+            zoomSlider.value = state.zoomLevel;
+            updateVideoTransform();
+        });
+
+        // Tỷ lệ khung hình
+        btnAspect.addEventListener('click', () => {
+            state.aspectIndex = (state.aspectIndex + 1) % ASPECT_OPTIONS.length;
+            const aspect = ASPECT_OPTIONS[state.aspectIndex];
+            btnAspect.textContent = aspect.label;
+
+            if (aspect.id === 'full') {
+                viewfinderFrame.style.aspectRatio = 'auto';
+                viewfinderFrame.className = 'relative w-full h-full flex items-center justify-center overflow-hidden transition-all duration-300 bg-zinc-950';
+            } else {
+                viewfinderFrame.style.aspectRatio = aspect.id.replace(':', '/');
+                viewfinderFrame.className = 'relative max-w-full max-h-full h-full flex items-center justify-center overflow-hidden transition-all duration-300 bg-zinc-950 border border-white/15 shadow-2xl';
+            }
+        });
+
+        // Lưới bố cục (Tắt -> 3x3 -> Tỷ lệ vàng)
+        btnGrid.addEventListener('click', () => {
+            state.gridIndex = (state.gridIndex + 1) % GRID_MODES.length;
+            const mode = GRID_MODES[state.gridIndex];
+            grid3x3.classList.add('hidden');
+            gridGolden.classList.add('hidden');
+
+            if (mode === 'off') {
+                gridLabel.textContent = 'Lưới';
+                btnGrid.className = 'flex items-center gap-1 px-2.5 py-1.5 rounded-full text-xs font-medium text-zinc-300 hover:text-white hover:bg-white/10 transition active:scale-95 shrink-0';
+            } else if (mode === '3x3') {
+                grid3x3.classList.remove('hidden');
+                gridLabel.textContent = '3x3';
+                btnGrid.className = 'flex items-center gap-1 px-2.5 py-1.5 rounded-full text-xs font-medium text-amber-400 bg-amber-400/15 transition active:scale-95 shrink-0';
+            } else {
+                gridGolden.classList.remove('hidden');
+                gridLabel.textContent = 'Vàng';
+                btnGrid.className = 'flex items-center gap-1 px-2.5 py-1.5 rounded-full text-xs font-medium text-amber-400 bg-amber-400/15 transition active:scale-95 shrink-0';
+            }
+        });
+
+        btnMirror.addEventListener('click', () => setMirror(!state.isMirrored));
+
+        btnTimer.addEventListener('click', () => {
+            state.timerIndex = (state.timerIndex + 1) % TIMER_OPTIONS.length;
+            const sec = TIMER_OPTIONS[state.timerIndex];
+            if (sec === 0) {
+                timerLabel.textContent = 'Tắt';
+                btnTimer.className = 'flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-xs font-medium text-zinc-300 hover:text-white hover:bg-white/10 transition active:scale-95 shrink-0';
+            } else {
+                timerLabel.textContent = `${sec}s`;
+                btnTimer.className = 'flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-xs font-medium text-amber-400 bg-amber-400/15 transition active:scale-95 shrink-0';
+            }
+        });
+
+        // ==========================================
+        // G. CHỤP ẢNH CHẤT LƯỢNG CAO (HỖ TRỢ ZOOM, ASPECT, FLASH)
+        // ==========================================
+        function handleCaptureClick() {
+            if (state.isCountingDown) return;
+            if (!state.stream) {
+                showToast('Camera chưa sẵn sàng!', 'error');
+                return;
+            }
+            const sec = TIMER_OPTIONS[state.timerIndex];
+            if (sec === 0) {
+                executePhotoCapture();
+            } else {
+                state.isCountingDown = true;
+                let remaining = sec;
+                countdownNumber.textContent = remaining;
+                countdownDisplay.classList.remove('hidden');
+                playBeepSound();
+
+                const interval = setInterval(() => {
+                    remaining--;
+                    if (remaining > 0) {
+                        countdownNumber.textContent = remaining;
+                        playBeepSound();
+                    } else {
+                        clearInterval(interval);
+                        countdownDisplay.classList.add('hidden');
+                        state.isCountingDown = false;
+                        executePhotoCapture();
+                    }
+                }, 1000);
+            }
+        }
+
+        async function executePhotoCapture() {
+            const flashMode = FLASH_MODES[state.flashIndex].id;
+
+            // Nếu bật Flash Tự động: chớp đèn pin phần cứng trong 250ms trước khi chụp
+            if (flashMode === 'auto' && state.hasHardwareTorch) {
+                await applyTorchState(true);
+                await new Promise(r => setTimeout(r, 220));
+            }
+
+            // Chớp màn hình trắng nếu Flash là 'auto' hoặc 'on'
+            if (flashMode === 'auto' || flashMode === 'on') {
+                flashOverlay.style.backgroundColor = '#ffffff';
+                flashOverlay.classList.remove('animate-flash');
+                void flashOverlay.offsetWidth;
+                flashOverlay.classList.add('animate-flash');
+            } else {
+                // Chớp nhẹ màn trập đen/trắng khi tắt flash
+                flashOverlay.style.backgroundColor = 'rgba(255,255,255,0.45)';
+                flashOverlay.classList.remove('animate-flash');
+                void flashOverlay.offsetWidth;
+                flashOverlay.classList.add('animate-flash');
+            }
+
+            playShutterSound();
+
+            // Tính toán vùng cắt theo tỷ lệ khung hình & mức Zoom
+            const vw = videoElement.videoWidth || 1280;
+            const vh = videoElement.videoHeight || 720;
+            const selectedAspect = ASPECT_OPTIONS[state.aspectIndex].ratio;
+
+            let cropW = vw;
+            let cropH = vh;
+            if (selectedAspect) {
+                const videoAspect = vw / vh;
+                if (videoAspect > selectedAspect) {
+                    cropW = vh * selectedAspect;
+                } else {
+                    cropH = vw / selectedAspect;
+                }
+            }
+
+            // Áp dụng Zoom kỹ thuật số vào vùng nguồn
+            const zoomedW = cropW / state.zoomLevel;
+            const zoomedH = cropH / state.zoomLevel;
+            const sx = (vw - zoomedW) / 2;
+            const sy = (vh - zoomedH) / 2;
+
+            captureCanvas.width = Math.round(cropW);
+            captureCanvas.height = Math.round(cropH);
+
+            const ctx = captureCanvas.getContext('2d');
+            ctx.save();
+            if (state.isMirrored) {
+                ctx.translate(captureCanvas.width, 0);
+                ctx.scale(-1, 1);
+            }
+            ctx.filter = state.currentFilter.css;
+            ctx.drawImage(videoElement, sx, sy, zoomedW, zoomedH, 0, 0, captureCanvas.width, captureCanvas.height);
+            ctx.restore();
+
+            // Tắt đèn pin nếu đang ở chế độ Auto
+            if (flashMode === 'auto' && state.hasHardwareTorch) {
+                setTimeout(() => applyTorchState(false), 150);
+            }
+
+            const dataUrl = captureCanvas.toDataURL('image/jpeg', 0.94);
+            addPhotoToGallery(dataUrl, state.currentFilter.name);
+        }
+
+        function addPhotoToGallery(dataUrl, label = 'Ảnh chụp') {
+            const now = new Date();
+            const timeStr = now.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+            const photoObj = {
+                id: Date.now().toString() + Math.floor(Math.random() * 100),
+                dataUrl,
+                timestamp: timeStr,
+                filterName: label
+            };
+            state.photos.unshift(photoObj);
+            updateGalleryUI();
+            return photoObj;
+        }
+
+        // ==========================================
+        // H. QUẢN LÝ THƯ VIỆN ẢNH (GALLERY)
+        // ==========================================
+        function updateGalleryUI() {
+            const count = state.photos.length;
+            const latestThumb = document.getElementById('latestThumb');
+            const placeholderIcon = document.getElementById('galleryPlaceholderIcon');
+            const countBadge = document.getElementById('photoCountBadge');
+            const emptyState = document.getElementById('emptyGalleryState');
+            const btnClearAll = document.getElementById('btnClearAll');
+
+            if (count > 0) {
+                latestThumb.src = state.photos[0].dataUrl;
+                latestThumb.classList.remove('hidden');
+                placeholderIcon.classList.add('hidden');
+                countBadge.textContent = count;
+                countBadge.classList.remove('hidden');
+                emptyState.classList.add('hidden');
+                btnClearAll.classList.remove('hidden');
+            } else {
+                latestThumb.classList.add('hidden');
+                placeholderIcon.classList.remove('hidden');
+                countBadge.classList.add('hidden');
+                emptyState.classList.remove('hidden');
+                btnClearAll.classList.add('hidden');
+            }
+
+            document.getElementById('gallerySubtitle').textContent = `${count} ảnh trong phiên làm việc`;
+            galleryGrid.innerHTML = '';
+
+            state.photos.forEach(photo => {
+                const card = document.createElement('div');
+                card.className = 'group relative aspect-[3/4] rounded-2xl overflow-hidden bg-zinc-900 border border-white/10 shadow-lg flex flex-col';
+                card.innerHTML = `
+                    <img src="${photo.dataUrl}" class="w-full h-full object-cover cursor-pointer transition duration-300 group-hover:scale-105">
+                    <div class="absolute top-2 right-2">
+                        <button class="btn-edit-photo px-2.5 py-1.5 rounded-full bg-amber-400 text-zinc-950 font-bold text-[11px] shadow-lg flex items-center gap-1 hover:bg-amber-300 transition active:scale-95">
+                            <i class="fa-solid fa-wand-magic-sparkles"></i>
+                            <span>Sửa</span>
+                        </button>
+                    </div>
+                    <div class="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/95 via-black/60 to-transparent p-2.5 flex items-center justify-between">
+                        <div class="truncate pr-1">
+                            <p class="text-[11px] font-semibold text-white truncate">${photo.filterName}</p>
+                            <p class="text-[10px] text-zinc-400">${photo.timestamp}</p>
+                        </div>
+                        <div class="flex items-center gap-1 shrink-0">
+                            <button class="btn-dl w-7 h-7 rounded-full bg-white/15 hover:bg-white text-white hover:text-zinc-950 flex items-center justify-center transition" title="Tải về">
+                                <i class="fa-solid fa-download text-[11px]"></i>
+                            </button>
+                            <button class="btn-del w-7 h-7 rounded-full bg-red-500/20 hover:bg-red-500 text-red-300 hover:text-white flex items-center justify-center transition" title="Xóa">
+                                <i class="fa-regular fa-trash-can text-[11px]"></i>
+                            </button>
+                        </div>
+                    </div>
+                `;
+
+                card.querySelector('img').addEventListener('click', () => openPhotoEditor(photo));
+                card.querySelector('.btn-edit-photo').addEventListener('click', () => openPhotoEditor(photo));
+                card.querySelector('.btn-dl').addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    triggerDownload(photo.dataUrl, `StudioCam_${photo.id}.jpg`);
+                });
+                card.querySelector('.btn-del').addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    state.photos = state.photos.filter(p => p.id !== photo.id);
+                    updateGalleryUI();
+                    showToast('Đã xóa ảnh', 'info');
+                });
+
+                galleryGrid.appendChild(card);
+            });
+        }
+
+        function triggerDownload(dataUrl, filename) {
+            const link = document.createElement('a');
+            link.href = dataUrl;
+            link.download = filename;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            showToast(`Đang tải xuống ${filename}`, 'success');
+        }
+
+        // Xử lý tải ảnh từ máy tính lên để chỉnh sửa
+        function handleImageFileUpload(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                const photoObj = addPhotoToGallery(e.target.result, 'Ảnh tải lên');
+                openPhotoEditor(photoObj);
+            };
+            reader.readAsDataURL(file);
+            event.target.value = ''; // Reset input
+        }
+
+        document.getElementById('inputUploadPhoto').addEventListener('change', handleImageFileUpload);
+        document.getElementById('inputUploadErrorFallback').addEventListener('change', handleImageFileUpload);
+        document.getElementById('inputUploadGallery').addEventListener('change', handleImageFileUpload);
+
+        // ==========================================
+        // I. TRÌNH CHỈNH SỬA ẢNH CHUYÊN SÂU (PHOTO STUDIO)
+        // ==========================================
+        function openPhotoEditor(photoObj) {
+            const img = new Image();
+            img.onload = () => {
+                state.editor.sourceImage = img;
+                state.editor.sourcePhotoId = photoObj.id;
+                resetEditorParameters(false);
+                editorModal.classList.remove('hidden');
+                renderEditorCanvas();
+            };
+            img.src = photoObj.dataUrl;
+        }
+
+        function resetEditorParameters(shouldRender = true) {
+            Object.assign(state.editor, {
+                brightness: 100,
+                contrast: 100,
+                saturation: 100,
+                warmth: 0,
+                sharpen: 0,
+                vignette: 0,
+                blur: 0,
+                filterCss: 'none',
+                filterId: 'normal',
+                rotation: 0,
+                flipH: false,
+                flipV: false,
+                cropRatio: 'original',
+                frameType: 'none',
+                watermarkText: '',
+                textColor: '#ffffff',
+                isComparing: false
+            });
+
+            // Đồng bộ lại các thanh trượt & nút UI
+            document.getElementById('slider-brightness').value = 100;
+            document.getElementById('val-brightness').textContent = '100%';
+            document.getElementById('slider-contrast').value = 100;
+            document.getElementById('val-contrast').textContent = '100%';
+            document.getElementById('slider-saturation').value = 100;
+            document.getElementById('val-saturation').textContent = '100%';
+            document.getElementById('slider-warmth').value = 0;
+            document.getElementById('val-warmth').textContent = '0';
+            document.getElementById('slider-sharpen').value = 0;
+            document.getElementById('val-sharpen').textContent = '0%';
+            document.getElementById('slider-vignette').value = 0;
+            document.getElementById('val-vignette').textContent = '0%';
+            document.getElementById('slider-blur').value = 0;
+            document.getElementById('val-blur').textContent = '0px';
+            document.getElementById('inputWatermarkText').value = '';
+
+            renderEditorFilterGrid();
+            updateCropButtonsUI();
+            updateFrameButtonsUI();
+
+            if (shouldRender) renderEditorCanvas();
+        }
+
+        function renderEditorCanvas() {
+            const img = state.editor.sourceImage;
+            if (!img) return;
+
+            const ed = state.editor;
+            const ctx = editorCanvas.getContext('2d');
+
+            // Nếu đang giữ nút "So sánh ảnh gốc" -> Vẽ ảnh nguyên bản không hiệu ứng
+            if (ed.isComparing) {
+                editorCanvas.width = img.width;
+                editorCanvas.height = img.height;
+                ctx.filter = 'none';
+                ctx.drawImage(img, 0, 0);
+                return;
+            }
+
+            // 1. Tính toán kích thước sau khi xoay 90/270 độ
+            const isRotatedSide = (ed.rotation % 180 !== 0);
+            const rotW = isRotatedSide ? img.height : img.width;
+            const rotH = isRotatedSide ? img.width : img.height;
+
+            // 2. Tính toán vùng cắt (Crop) theo tỷ lệ được chọn
+            let targetW = rotW;
+            let targetH = rotH;
+            if (ed.cropRatio !== 'original') {
+                const [rw, rh] = ed.cropRatio.split(':').map(Number);
+                const desiredAspect = rw / rh;
+                const currentAspect = rotW / rotH;
+                if (currentAspect > desiredAspect) {
+                    targetW = Math.round(rotH * desiredAspect);
+                } else {
+                    targetH = Math.round(rotW / desiredAspect);
+                }
+            }
+
+            // 3. Tính toán kích thước khung viền (Frame padding)
+            let padTop = 0, padSide = 0, padBottom = 0, frameBg = '#ffffff';
+            const minDim = Math.min(targetW, targetH);
+            if (ed.frameType === 'white') {
+                padTop = padSide = padBottom = Math.round(minDim * 0.045);
+                frameBg = '#ffffff';
+            } else if (ed.frameType === 'black') {
+                padTop = padSide = padBottom = Math.round(minDim * 0.045);
+                frameBg = '#09090b';
+            } else if (ed.frameType === 'polaroid') {
+                padTop = padSide = Math.round(minDim * 0.05);
+                padBottom = Math.round(minDim * 0.18);
+                frameBg = '#fafaf9';
+            }
+
+            editorCanvas.width = targetW + padSide * 2;
+            editorCanvas.height = targetH + padTop + padBottom;
+
+            // Vẽ nền khung viền nếu có
+            if (ed.frameType !== 'none') {
+                ctx.fillStyle = frameBg;
+                ctx.fillRect(0, 0, editorCanvas.width, editorCanvas.height);
+            }
+
+            // 4. Tạo bộ lọc CSS tổng hợp (Thông số thanh trượt + Bộ lọc màu)
+            const effectiveContrast = ed.contrast + (ed.sharpen * 0.35);
+            const effectiveBrightness = ed.brightness + (ed.sharpen * 0.08);
+            const baseAdjustFilter = `brightness(${effectiveBrightness}%) contrast(${effectiveContrast}%) saturate(${ed.saturation}%) blur(${ed.blur}px)`;
+            const combinedFilter = ed.filterCss !== 'none' ? `${baseAdjustFilter} ${ed.filterCss}` : baseAdjustFilter;
+
+            // Vùng vẽ ảnh bên trong khung viền
+            ctx.save();
+            ctx.beginPath();
+            ctx.rect(padSide, padTop, targetW, targetH);
+            ctx.clip();
+
+            ctx.filter = combinedFilter;
+
+            // Di chuyển tâm về giữa vùng ảnh để xoay và lật
+            ctx.translate(padSide + targetW / 2, padTop + targetH / 2);
+            ctx.rotate((ed.rotation * Math.PI) / 180);
+            ctx.scale(ed.flipH ? -1 : 1, ed.flipV ? -1 : 1);
+
+            ctx.drawImage(img, -img.width / 2, -img.height / 2);
+            ctx.restore();
+
+            // 5. Áp dụng Nhiệt độ màu (Warmth Overlay)
+            if (ed.warmth !== 0) {
+                ctx.save();
+                ctx.globalCompositeOperation = 'soft-light';
+                const alpha = Math.abs(ed.warmth) / 100;
+                ctx.fillStyle = ed.warmth > 0 ? `rgba(255, 145, 30, ${alpha})` : `rgba(30, 145, 255, ${alpha})`;
+                ctx.fillRect(padSide, padTop, targetW, targetH);
+                ctx.restore();
+            }
+
+            // 6. Áp dụng Hiệu ứng tối góc (Vignette)
+            if (ed.vignette > 0) {
+                ctx.save();
+                const cx = padSide + targetW / 2;
+                const cy = padTop + targetH / 2;
+                const radius = Math.hypot(targetW, targetH) * 0.55;
+                const grad = ctx.createRadialGradient(cx, cy, radius * 0.35, cx, cy, radius);
+                grad.addColorStop(0, 'rgba(0,0,0,0)');
+                grad.addColorStop(1, `rgba(0,0,0,${(ed.vignette / 100) * 0.85})`);
+                ctx.fillStyle = grad;
+                ctx.fillRect(padSide, padTop, targetW, targetH);
+                ctx.restore();
+            }
+
+            // 7. Chèn chữ (Watermark / Caption)
+            if (ed.watermarkText.trim() !== '') {
+                ctx.save();
+                const fontSize = Math.max(20, Math.round(minDim * 0.042));
+                if (ed.frameType === 'polaroid') {
+                    // Căn giữa phần đáy trắng của Polaroid
+                    ctx.font = `italic 600 ${Math.round(fontSize * 1.15)}px "Playfair Display", serif`;
+                    ctx.fillStyle = '#1c1917';
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'middle';
+                    ctx.fillText(ed.watermarkText, editorCanvas.width / 2, padTop + targetH + padBottom / 2);
+                } else {
+                    // Góc dưới bên phải ảnh kèm bóng đổ
+                    ctx.font = `600 ${fontSize}px "Inter", sans-serif`;
+                    ctx.fillStyle = ed.textColor;
+                    ctx.textAlign = 'right';
+                    ctx.textBaseline = 'bottom';
+                    ctx.shadowColor = 'rgba(0,0,0,0.75)';
+                    ctx.shadowBlur = 8;
+                    ctx.shadowOffsetX = 1;
+                    ctx.shadowOffsetY = 2;
+                    ctx.fillText(ed.watermarkText, padSide + targetW - fontSize * 0.7, padTop + targetH - fontSize * 0.6);
+                }
+                ctx.restore();
+            }
+        }
+
+        // Gắn sự kiện cho các thanh trượt điều chỉnh
+        const sliderConfigs = [
+            { id: 'brightness', unit: '%' },
+            { id: 'contrast', unit: '%' },
+            { id: 'saturation', unit: '%' },
+            { id: 'warmth', unit: '' },
+            { id: 'sharpen', unit: '%' },
+            { id: 'vignette', unit: '%' },
+            { id: 'blur', unit: 'px' }
+        ];
+
+        sliderConfigs.forEach(cfg => {
+            const slider = document.getElementById(`slider-${cfg.id}`);
+            const badge = document.getElementById(`val-${cfg.id}`);
+            slider.addEventListener('input', (e) => {
+                const val = parseFloat(e.target.value);
+                state.editor[cfg.id] = val;
+                badge.textContent = `${val}${cfg.unit}`;
+                renderEditorCanvas();
+            });
+        });
+
+        // Render danh sách bộ lọc trong Editor
+        function renderEditorFilterGrid() {
+            const grid = document.getElementById('editorFilterGrid');
+            grid.innerHTML = '';
+            FILTERS.forEach(f => {
+                const btn = document.createElement('button');
+                const active = state.editor.filterId === f.id;
+                btn.className = `py-2.5 px-2 rounded-xl text-xs font-medium text-center truncate transition ${
+                    active ? 'bg-amber-400 text-zinc-950 font-bold shadow' : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-300 border border-white/5'
+                }`;
+                btn.textContent = f.name;
+                btn.addEventListener('click', () => {
+                    state.editor.filterId = f.id;
+                    state.editor.filterCss = f.css;
+                    renderEditorFilterGrid();
+                    renderEditorCanvas();
+                });
+                grid.appendChild(btn);
+            });
+        }
+
+        // Chuyển đổi các Tab trong Editor
+        document.querySelectorAll('.editor-tab').forEach(tab => {
+            tab.addEventListener('click', () => {
+                document.querySelectorAll('.editor-tab').forEach(t => {
+                    t.classList.remove('active', 'text-amber-400', 'border-b-2', 'border-amber-400');
+                    t.classList.add('text-zinc-400');
+                });
+                tab.classList.add('active', 'text-amber-400', 'border-b-2', 'border-amber-400');
+                tab.classList.remove('text-zinc-400');
+
+                const targetId = `tab-${tab.dataset.tab}`;
+                document.querySelectorAll('.editor-tab-content').forEach(c => c.classList.add('hidden'));
+                document.getElementById(targetId).classList.remove('hidden');
+            });
+        });
+
+        // Xoay & Lật
+        document.getElementById('btnRotateLeft').addEventListener('click', () => {
+            state.editor.rotation = (state.editor.rotation - 90 + 360) % 360;
+            renderEditorCanvas();
+        });
+        document.getElementById('btnRotateRight').addEventListener('click', () => {
+            state.editor.rotation = (state.editor.rotation + 90) % 360;
+            renderEditorCanvas();
+        });
+        document.getElementById('btnFlipH').addEventListener('click', () => {
+            state.editor.flipH = !state.editor.flipH;
+            renderEditorCanvas();
+        });
+        document.getElementById('btnFlipV').addEventListener('click', () => {
+            state.editor.flipV = !state.editor.flipV;
+            renderEditorCanvas();
+        });
+
+        // Cắt tỷ lệ khung hình (Crop)
+        function updateCropButtonsUI() {
+            document.querySelectorAll('.crop-btn').forEach(btn => {
+                const active = btn.dataset.crop === state.editor.cropRatio;
+                btn.className = `crop-btn py-2.5 rounded-xl text-xs transition ${
+                    active ? 'bg-amber-400 text-zinc-950 font-bold' : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-300 font-medium'
+                }`;
+            });
+        }
+        document.querySelectorAll('.crop-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                state.editor.cropRatio = btn.dataset.crop;
+                updateCropButtonsUI();
+                renderEditorCanvas();
+            });
+        });
+
+        // Khung viền & Watermark
+        function updateFrameButtonsUI() {
+            document.querySelectorAll('.frame-btn').forEach(btn => {
+                const active = btn.dataset.frame === state.editor.frameType;
+                btn.className = `frame-btn py-2.5 px-3 rounded-xl text-xs transition ${
+                    active ? 'bg-amber-400 text-zinc-950 font-bold' : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-300 font-medium'
+                }`;
+            });
+        }
+        document.querySelectorAll('.frame-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                state.editor.frameType = btn.dataset.frame;
+                updateFrameButtonsUI();
+                renderEditorCanvas();
+            });
+        });
+
+        document.getElementById('inputWatermarkText').addEventListener('input', (e) => {
+            state.editor.watermarkText = e.target.value;
+            renderEditorCanvas();
+        });
+
+        document.querySelectorAll('.text-color-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                document.querySelectorAll('.text-color-btn').forEach(b => b.classList.remove('border-2', 'border-amber-400'));
+                btn.classList.add('border-2', 'border-amber-400');
+                state.editor.textColor = btn.dataset.textcolor;
+                renderEditorCanvas();
+            });
+        });
+
+        // So sánh Trước / Sau (Nhấn và giữ)
+        const btnCompare = document.getElementById('btnCompareOriginal');
+        const compareBadge = document.getElementById('compareBadge');
+        const startCompare = (e) => {
+            e.preventDefault();
+            state.editor.isComparing = true;
+            compareBadge.classList.remove('hidden');
+            renderEditorCanvas();
+        };
+        const endCompare = () => {
+            if (!state.editor.isComparing) return;
+            state.editor.isComparing = false;
+            compareBadge.classList.add('hidden');
+            renderEditorCanvas();
+        };
+        btnCompare.addEventListener('mousedown', startCompare);
+        btnCompare.addEventListener('touchstart', startCompare);
+        window.addEventListener('mouseup', endCompare);
+        window.addEventListener('touchend', endCompare);
+
+        // Nút Đặt lại, Lưu bản mới, Tải JPG/PNG, Đóng Editor
+        document.getElementById('btnResetEditor').addEventListener('click', () => {
+            resetEditorParameters(true);
+            showToast('Đã khôi phục thông số ảnh gốc', 'info');
+        });
+
+        document.getElementById('btnSaveEditedCopy').addEventListener('click', () => {
+            const editedDataUrl = editorCanvas.toDataURL('image/jpeg', 0.95);
+            addPhotoToGallery(editedDataUrl, 'Đã chỉnh sửa');
+            showToast('Đã lưu bản sao mới vào thư viện!', 'success');
+        });
+
+        document.getElementById('btnDownloadEditedJpg').addEventListener('click', () => {
+            const url = editorCanvas.toDataURL('image/jpeg', 0.95);
+            triggerDownload(url, `StudioEdit_${Date.now()}.jpg`);
+        });
+
+        document.getElementById('btnDownloadEditedPng').addEventListener('click', () => {
+            const url = editorCanvas.toDataURL('image/png');
+            triggerDownload(url, `StudioEdit_${Date.now()}.png`);
+        });
+
+        document.getElementById('btnCloseEditor').addEventListener('click', () => {
+            editorModal.classList.add('hidden');
+        });
+
+        // ==========================================
+        // J. CÁC SỰ KIỆN ĐIỀU HƯỚNG CHUNG
+        // ==========================================
+        btnCapture.addEventListener('click', handleCaptureClick);
+        window.addEventListener('keydown', (e) => {
+            if (e.code === 'Space' && galleryModal.classList.contains('translate-y-full') && editorModal.classList.contains('hidden')) {
+                e.preventDefault();
+                handleCaptureClick();
+            }
+        });
+
+        btnSwitchCamera.addEventListener('click', () => {
+            switchIcon.classList.toggle('rotate-180');
+            state.facingMode = state.facingMode === 'user' ? 'environment' : 'user';
+            initCamera();
+        });
+
+        document.getElementById('btnRetryCamera').addEventListener('click', initCamera);
+        document.getElementById('btnDemoCamera').addEventListener('click', startDemoCameraStream);
+        document.getElementById('btnOpenGallery').addEventListener('click', () => galleryModal.classList.remove('translate-y-full'));
+        document.getElementById('btnCloseGallery').addEventListener('click', () => galleryModal.classList.add('translate-y-full'));
+        document.getElementById('btnClearAll').addEventListener('click', () => {
+            state.photos = [];
+            updateGalleryUI();
+            showToast('Đã dọn sạch thư viện ảnh', 'info');
+        });
+
+        // Khởi động ứng dụng
+        window.addEventListener('DOMContentLoaded', () => {
+            renderFilterButtons();
+            initCamera();
+        });
+    </script>
+</body>
+</html>
